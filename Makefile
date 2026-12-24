@@ -1,33 +1,19 @@
-.PHONY: infra-up infra-down infra-logs backend-dev worker-dev frontend-dev migrate lint typecheck test
+.PHONY: load dbt-run dbt-test lint
 
-infra-up:
-	docker compose up -d
+# Auto-load local .env if present
+ifneq (,$(wildcard ./.env))
+    include .env
+    export
+endif
 
-infra-down:
-	docker compose down
+load:
+	uv run python src/load_to_bigquery.py
 
-infra-logs:
-	docker compose logs -f
+dbt-run:
+	uv run dbt run --project-dir dbt_project --profiles-dir dbt_project
 
-backend-dev:
-	cd backend && uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-
-worker-dev:
-	cd backend && uv run arq app.workers.settings.WorkerSettings
-
-frontend-dev:
-	cd frontend && npm run dev
-
-migrate:
-	cd backend && uv run alembic upgrade head
+dbt-test:
+	uv run dbt test --project-dir dbt_project --profiles-dir dbt_project
 
 lint:
-	cd backend && uv run ruff check app tests alembic
-	cd frontend && npm run lint
-
-typecheck:
-	cd backend && uv run mypy app tests
-	cd frontend && npx next typegen && npx tsc --noEmit
-
-test:
-	cd backend && uv run pytest -v
+	uv run ruff check src

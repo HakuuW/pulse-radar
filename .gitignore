@@ -1,39 +1,12 @@
-# Private local notes (never commit to git)
-notes/
-.private/
-*.local.md
-
-# Environment & secrets
-.env
-.env.local
-.env.*.local
-!.env.example
-!.env.local.example
-
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
 .venv/
+__pycache__/
+*.pyc
+.env
 .pytest_cache/
-.ruff_cache/
 .mypy_cache/
-.coverage
-htmlcov/
-*.egg-info/
-dist/
-build/
-
-# Node / Next.js
-node_modules/
-frontend/.next/
-frontend/out/
-frontend/next-env.d.ts
-*.tsbuildinfo
-
-# OS & Editors
+.ruff_cache/
+dbt_project/target/
+dbt_project/dbt_packages/
+dbt_project/logs/
+dbt_project/.user.yml
 .DS_Store
-.idea/
-.vscode/
-*.swp
-*.swo

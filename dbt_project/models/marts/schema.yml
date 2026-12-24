@@ -1,0 +1,19 @@
+version: 2
+
+models:
+  - name: fct_stock_daily_metrics
+    description: "Partitioned & clustered daily US stock metrics with alpha, 20d z-score, and volume ratio."
+    columns:
+      - name: price_id
+        data_tests:
+          - not_null
+          - unique
+      - name: ticker
+        data_tests:
+          - not_null
+      - name: trade_date
+        data_tests:
+          - not_null
+      - name: close_price
+        data_tests:
+          - not_null

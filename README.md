@@ -1,76 +1,42 @@
-# JP Live Radar
+# Pulse Radar
 
-An end-to-end Japanese concert intelligence platform that imports artists from public Apple Music playlists, runs an idempotent daily ELT & structured LLM extraction pipeline, routes uncertain detections through a Human-in-the-Loop (HITL) review workflow, and serves verified upcoming live schedules via a web console, email alerts, and a governed MCP server.
-
-> **Core Principle**: *Deterministic first, LLM where ambiguity lives.*
-
-## Architecture Overview
-
-- **Operational Layer (OLTP)**: FastAPI + PostgreSQL 16 + async SQLAlchemy 2.0 + Alembic + Redis/`arq` for playlist imports, tracked artist state, HITL triage, and idempotent notification locks.
-- **Analytical Layer (OLAP)**: Apache Airflow (idempotent daily DAGs with retries & backfills) → GCS (daily raw snapshots) → BigQuery (partitioned/clustered tables) → dbt (`stg_` → `int_` → `dim_`/`fct_` → `mart_` + `dbt test`).
-- **AI Pipeline**: Deterministic alias pre-filtering → Pydantic Structured Outputs (Gemini Flash) → retrieval-augmented event deduplication → confidence-based HITL routing → Golden Set evaluation & `llm_runs` cost/latency tracking.
-- **Interfaces**: Next.js (App Router, TypeScript, Tailwind CSS) console, governed Python MCP server over `mart_*` views, Resend email notifications, and Looker Studio dashboards.
-
-See [docs/DESIGN.md](docs/DESIGN.md) for the full system architecture, database schemas, and data contracts.
-
-## Repository Layout
-
-```text
-jp-live-radar/
-├── backend/              # FastAPI API, async SQLAlchemy, Alembic, arq worker, tests
-├── frontend/             # Next.js (App Router, TypeScript, Tailwind CSS)
-├── docs/                 # Architecture & design documentation
-├── .github/workflows/    # CI quality gates (ruff, mypy, pytest, eslint, tsc, build)
-├── docker-compose.yml    # Local PostgreSQL 16 + Redis 7
-├── .env.example          # Environment variable template
-└── Makefile              # Common development commands
-```
-
-## Quick Start (Local Development)
-
-### Prerequisites
-- Python 3.12+ (managed automatically via [uv](https://docs.astral.sh/uv/))
-- Node.js 20+ & npm
-- Docker / OrbStack (for PostgreSQL 16 and Redis 7)
-
-### 1. Configure Environment & Infrastructure
-```bash
-cp .env.example .env
-make infra-up
-```
-
-### 2. Run Backend API & Worker
-```bash
-cd backend && uv sync
-make backend-dev      # FastAPI on http://localhost:8000
-make worker-dev       # arq async worker
-```
-
-### 3. Run Frontend Console
-```bash
-cd frontend && npm install
-make frontend-dev     # Next.js on http://localhost:3000
-```
-
-### 4. Run Quality Checks
-```bash
-# Backend: lint, type check, tests
-cd backend
-uv run ruff check app tests alembic
-uv run mypy app tests
-uv run pytest -v
-
-# Frontend: lint, type check, production build
-cd frontend
-npm run lint
-npx tsc --noEmit
-npm run build
-```
+A modular, cloud-native data pipeline and AI intelligence platform for scheduled signal monitoring, governed warehouse analytics, semantic retrieval, and MCP-powered Q&A.
 
 ## Roadmap
 
-- [x] **Slice 0**: Monorepo scaffold, Docker Compose (Postgres + Redis), FastAPI healthchecks, async Alembic, Next.js console, GitHub Actions CI
-- [ ] **Slice 1**: Apple Music playlist SSR parser + async LLM artist normalization & alias registry
-- [ ] **Slice 2**: Airflow daily DAG + GCS/BigQuery lakehouse + dbt layered models & data quality tests + retrieval-augmented concert extraction
-- [ ] **Slice 3**: Human-in-the-Loop (HITL) review queue + idempotent Resend notifications & weekly briefs
-- [ ] **Slice 4**: Governed MCP server + Golden Set evaluation gate + Looker Studio observability dashboard
+- **Phase 1 (In Progress) — US Tech & AI Equities Radar**:
+  - Scheduled ingestion of 50 US AI/Tech/Gaming stocks + daily financial news into **BigQuery**.
+  - Layered **`dbt-bigquery`** modeling (`raw -> staging -> marts`) with deduplication, daily partitioning, clustering, and automated data quality tests.
+  - Deterministic anomaly screening (excess return vs. SPY, 20-day rolling Z-score, volume ratio) with alert notifications.
+  - News cleaning, semantic deduplication, vector storage in BigQuery, and a governed **MCP Server** for structured KPI queries & Hybrid RAG Q&A.
+- **Phase 2 (Planned) — Japan Live & Concert Radar**:
+  - Playlist-driven artist entity normalization, RSS/Search live announcement extraction, and idempotent ticket alerts.
+- **Phase 3 (Planned) — Universal Keyword & Topic Radar**:
+  - User-defined keyword/topic watchlists across multi-source feeds with unified semantic deduplication, briefings, and evaluation gates.
+
+## Current Architecture (Phase 1)
+
+```text
+yfinance (50 US Tech/AI/Gaming tickers)
+   └──▶ BigQuery raw.raw_stock_prices (append-only)
+           └──▶ dbt staging: radar_staging.stg_stock_prices (view, deduplicated & cleaned)
+                   └──▶ dbt marts: radar_marts.fct_stock_daily_metrics
+                        (partitioned by trade_date, clustered by sector/ticker;
+                         daily_return, return_5d, excess_return_vs_spy,
+                         return_zscore_20d, volume_ratio_20d)
+```
+
+## Quickstart
+
+```bash
+cp .env.example .env
+# Edit .env with your GCP_PROJECT_ID
+
+gcloud auth application-default login
+uv sync
+
+make load      # Fetch 2y daily OHLCV for 50 tickers -> BigQuery raw
+make dbt-run   # Build staging view & partitioned/clustered mart table
+make dbt-test  # Run dbt data quality checks
+make lint      # Run ruff lint checks
+```

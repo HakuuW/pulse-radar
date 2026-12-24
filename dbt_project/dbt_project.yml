@@ -1,0 +1,17 @@
+name: "pulse_radar"
+version: "1.0.0"
+config-version: 2
+
+profile: "pulse_radar"
+
+model-paths: ["models"]
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  pulse_radar:
+    staging:
+      +materialized: view
+      +schema: staging
+    marts:
+      +materialized: table
+      +schema: marts

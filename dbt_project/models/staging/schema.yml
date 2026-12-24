@@ -1,0 +1,19 @@
+version: 2
+
+models:
+  - name: stg_stock_prices
+    description: "Cleaned, deduplicated daily stock prices (1 row per ticker per trade_date)."
+    columns:
+      - name: price_id
+        data_tests:
+          - not_null
+          - unique
+      - name: ticker
+        data_tests:
+          - not_null
+      - name: trade_date
+        data_tests:
+          - not_null
+      - name: close_price
+        data_tests:
+          - not_null
