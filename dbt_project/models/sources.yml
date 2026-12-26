@@ -5,3 +5,5 @@ sources:
     schema: raw
     tables:
       - name: raw_stock_prices
+      - name: raw_news
+      - name: news_embeddings

@@ -17,3 +17,23 @@ models:
       - name: close_price
         data_tests:
           - not_null
+
+  - name: mart_news_deduped
+    description: "Partitioned, semantically deduplicated news mart with 768-dim vectors and buzz counts."
+    columns:
+      - name: news_id
+        data_tests:
+          - not_null
+          - unique
+      - name: ticker
+        data_tests:
+          - not_null
+      - name: canonical_news_id
+        data_tests:
+          - not_null
+      - name: is_canonical
+        data_tests:
+          - not_null
+      - name: related_article_count
+        data_tests:
+          - not_null

@@ -17,3 +17,20 @@ models:
       - name: close_price
         data_tests:
           - not_null
+
+  - name: stg_news
+    description: "Cleaned, exact-title-deduplicated financial news ready for embedding."
+    columns:
+      - name: news_id
+        data_tests:
+          - not_null
+          - unique
+      - name: ticker
+        data_tests:
+          - not_null
+      - name: clean_title
+        data_tests:
+          - not_null
+      - name: embed_text
+        data_tests:
+          - not_null
