@@ -1,49 +1,55 @@
 # Pulse Radar
 
-A cloud-native data engineering and AI intelligence platform for scheduled signal monitoring, governed BigQuery/dbt analytics, semantic deduplication, Hybrid RAG, and MCP-powered research workflows.
+Scheduled market & news monitoring pipeline built on BigQuery, dbt, Vertex AI, and MCP.
 
-## Architecture (Phase 1 — Live on GCP)
+## Overview
+
+Pulse Radar ingests daily price data and financial news for a tracked universe of 50 US equities, transforms and deduplicates the data in BigQuery with dbt, screens for statistical price/volume anomalies, and exposes read-only query and news-search tools over MCP for a Gemini research agent.
 
 ```mermaid
-flowchart TB
-    Sched["Cloud Scheduler (07:00 JST Tue-Sat)"] --> Job["Cloud Run Job (Docker + uv)<br/>Least-Privilege SA"]
-    CI["GitHub Actions CI/CD<br/>(Ruff + dbt parse -> Keyless WIF Deploy)"] -.->|"Auto-deploy on main"| Job
-
-    subgraph Ingestion["1. Daily Ingestion"]
-        Job --> Prices["yfinance (50 US AI/Tech/Gaming stocks)"]
-        Job --> News["Yahoo Finance + Google News RSS"]
-    end
-
-    subgraph Warehouse["2. BigQuery + dbt Foundation"]
-        Prices --> RawP["raw.raw_stock_prices"] --> StgP["stg_stock_prices (dedup)"] --> FctP["fct_stock_daily_metrics<br/>(partitioned/clustered, alpha, 20d Z-score)"]
-        News --> RawN["raw.raw_news"] --> StgN["stg_news (SHA256 news_id)"]
-        StgN -->|"Incremental 768-dim<br/>Vertex AI gemini-embedding-001"| Emb["raw.news_embeddings"]
-        StgN & Emb --> MartN["mart_news_deduped<br/>(ML.DISTANCE cosine >= 0.90, buzz count)"]
-    end
-
-    subgraph AI["3. Governed MCP + Agent + Eval"]
-        FctP & MartN --> Anom["Deterministic Anomaly Screening (0 tokens)"]
-        FctP & MartN --> MCP["Governed MCP Server (4 read-only tools)<br/>Hybrid Search: BigQuery Vector + BM25 + RRF"]
-        MCP -->|"MCP stdio / HTTP"| Agent["Vertex AI Gemini Research Agent<br/>(Pydantic Structured Output + HITL + Cost Audit)"]
-        Agent --> Eval["Golden Eval Suite (6/6 PASS, 100% tool accuracy)"]
-    end
+flowchart LR
+    Sources["yfinance & News RSS"] --> BQRaw["BigQuery (raw)"]
+    BQRaw --> dbt["dbt (staging -> marts)"]
+    BQRaw --> Embed["Vertex AI Embeddings"]
+    Embed --> dbt
+    dbt --> Anom["Anomaly Screening"]
+    dbt --> MCP["MCP Server (4 tools)"]
+    MCP --> Agent["Gemini Research Agent"]
 ```
 
-## Key Engineering Highlights
+## Project Structure
 
-- **Governed Data Foundation**: Layered `raw -> staging -> marts` in **BigQuery** with **`dbt-bigquery`**, daily partitioning, clustering, deterministic SHA256 surrogate keys, and 21 automated `dbt test` gates.
-- **Cost-Controlled Incremental Embeddings & Semantic Deduplication**: Only newly ingested `news_id` rows are embedded via **Vertex AI `gemini-embedding-001` (768-dim Matryoshka)** with batch checkpointing and fail-fast vs. exponential backoff error handling; near-duplicate news across outlets are clustered in BigQuery SQL (`ML.DISTANCE(..., 'COSINE') >= 0.90`) while preserving `related_article_count` buzz signals.
-- **Governed MCP Server + Hybrid RAG**: Exposes 4 parameterized, read-only tools over `radar_marts.*` (zero arbitrary SQL), enforcing allowlist/range guardrails, `as_of_date` freshness tags, and Hybrid Retrieval (BigQuery vector cosine + BM25 + RRF).
-- **Async MCP Agent + Deterministic Golden Eval**: True async Gemini client (`genai.aio`, cutting concurrent eval latency 4.3x from 72.8s to 16.8s), Pydantic structured outputs with `requires_human_review` HITL flagging, full token/latency/cost observability, and a 6-case deterministic Golden Eval suite (`6/6 PASS`, `100%` tool selection accuracy, ~\$0.0065/run).
-- **Serverless Production CI/CD**: Containerized with multi-layer cached `Dockerfile`, deployed to **Cloud Run Jobs + Cloud Scheduler** (~0.05 USD/mo) using least-privilege Service Accounts and **keyless GitHub Actions WIF (OIDC)** auto-deployment.
+```text
+.
+├── src/
+│   ├── fetch_prices.py           # Download daily OHLCV for 50 tickers via yfinance
+│   ├── load_to_bigquery.py       # Append raw prices to BigQuery
+│   ├── fetch_news.py             # Fetch recent news from Yahoo Finance & Google News RSS
+│   ├── load_news_to_bigquery.py  # Append raw news to BigQuery
+│   ├── embed_news.py             # Incrementally embed new articles via Vertex AI
+│   ├── detect_anomalies.py       # Screen recent trading days by 20d Z-score & volume ratio
+│   ├── run_daily_pipeline.py     # Daily batch orchestrator (Cloud Run Jobs entrypoint)
+│   ├── mcp_server.py             # Read-only MCP server (stdio / streamable-http)
+│   ├── research_agent.py         # Async MCP client + Gemini structured research brief
+│   └── eval_agent.py             # Automated evaluation script for agent & tool behavior
+├── dbt_project/
+│   └── models/
+│       ├── staging/              # stg_stock_prices, stg_news
+│       └── marts/                # fct_stock_daily_metrics, mart_news_deduped
+├── .github/workflows/            # CI (ruff + dbt parse) and Cloud Run Job deployment
+├── Dockerfile
+├── Makefile
+└── pyproject.toml
+```
 
-## Roadmap
+## Setup
 
-- **Phase 1 (Complete)** — US Tech/AI/Gaming Equities & News Radar (`BigQuery + dbt + Cloud Run Jobs + MCP + Eval`)
-- **Phase 2 (Planned)** — Japan Live & Concert Radar (playlist artist normalization, RSS/Search extraction, idempotent alerts)
-- **Phase 3 (Planned)** — Universal Keyword & Topic Signal Radar (arbitrary user watchlists across multi-source feeds)
+### Prerequisites
+- Python 3.11+ and [`uv`](https://docs.astral.sh/uv/)
+- Google Cloud CLI (`gcloud`) authenticated via Application Default Credentials
+- A GCP project with BigQuery and Vertex AI APIs enabled
 
-## Quickstart
+### Local Configuration
 
 ```bash
 cp .env.example .env
@@ -51,9 +57,48 @@ cp .env.example .env
 
 gcloud auth application-default login
 uv sync
-
-make pipeline   # Run full incremental prices + news + dbt + Vertex AI embedding pipeline
-make anomalies  # Screen recent trading days for statistical anomalies (0 tokens)
-make eval       # Run 6-case Golden Eval suite over real MCP stdio + BigQuery + Vertex AI
-uv run python src/research_agent.py "How did NVDA perform over the last 7 days, and what are the main catalysts?"
 ```
+
+## Usage
+
+```bash
+# Run the full daily pipeline (5d incremental prices + news + dbt + embeddings + anomalies)
+make pipeline
+
+# Run individual steps
+make load        # Fetch & load 2y historical prices
+make load-news   # Fetch & load recent news
+make embed       # Embed unembedded news rows
+make dbt-run     # Build staging views and mart tables
+make dbt-test    # Run dbt schema & uniqueness tests
+make anomalies   # Print recent statistical anomalies
+
+# Query via the MCP research agent
+uv run python src/research_agent.py "How did NVDA perform over the last 7 days, and what are the main news catalysts?"
+
+# Run the MCP server directly (stdio by default; supports --transport streamable-http)
+make mcp
+
+# Run the evaluation suite
+make eval
+```
+
+## MCP Tools
+
+| Tool | Description |
+| :--- | :--- |
+| `get_stock_performance(ticker, days=7)` | Price series, period return, excess return vs. SPY, 20d Z-score, and volume ratio |
+| `get_recent_anomalies(days=5)` | Tickers triggering statistical return Z-score or volume spike rules |
+| `compare_sector_peers(ticker)` | Latest 1d and 5d performance across all tracked peers in the same sector |
+| `search_stock_news(ticker, query, days=7, top_k=5)` | Hybrid search (BigQuery cosine similarity + BM25 via RRF) over deduplicated news |
+
+## Deployment
+
+- **Scheduled execution**: Packaged with `Dockerfile` and deployed as a **Cloud Run Job** (`pulse-radar-daily`), triggered daily after US market close via **Cloud Scheduler**.
+- **CI / CD**: Pull requests and pushes run `ruff` and `dbt parse` (`.github/workflows/ci.yml`); pushes to `main` touching pipeline code automatically build and update the Cloud Run Job via GitHub Actions OIDC (`.github/workflows/deploy.yml`).
+
+## Roadmap
+
+- **Phase 1**: US equities & financial news pipeline, anomaly detection, and MCP research agent *(current)*
+- **Phase 2**: Japan live event & concert monitoring (playlist sync, RSS/search ingestion, alerts)
+- **Phase 3**: General-purpose keyword & topic monitoring across arbitrary user watchlists
