@@ -1,0 +1,58 @@
+name: CD (Deploy Cloud Run Job)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "dbt_project/**"
+      - "Dockerfile"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Install dependencies
+        run: uv sync
+      - name: Lint Python with Ruff
+        run: uv run ruff check src
+      - name: Validate dbt SQL & YAML (dbt parse)
+        env:
+          GCP_PROJECT_ID: ci-placeholder-project
+        run: uv run dbt parse --project-dir dbt_project --profiles-dir dbt_project
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Authenticate to GCP via keyless Workload Identity Federation (OIDC)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SA }}
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+      - name: Build container & deploy Cloud Run Job
+        run: |
+          gcloud run jobs deploy pulse-radar-daily \
+            --source . \
+            --region us-central1 \
+            --project "${{ secrets.GCP_PROJECT_ID }}" \
+            --service-account "${{ secrets.GCP_RUNNER_SA }}" \
+            --set-env-vars "GCP_PROJECT_ID=${{ secrets.GCP_PROJECT_ID }},GCP_VERTEX_LOCATION=us-central1" \
+            --memory 1Gi \
+            --cpu 1 \
+            --task-timeout 10m \
+            --max-retries 1 \
+            --quiet
