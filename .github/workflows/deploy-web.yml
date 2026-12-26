@@ -1,0 +1,76 @@
+name: CD (Deploy Web Dashboard)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - "src/api.py"
+      - "src/mcp_server.py"
+      - "src/research_agent.py"
+      - "src/detect_anomalies.py"
+      - "src/fetch_prices.py"
+      - "Dockerfile.web"
+      - "cloudbuild.web.yaml"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/deploy-web.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Install Python dependencies
+        run: uv sync
+      - name: Lint Python with Ruff
+        run: uv run ruff check src
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build frontend
+        working-directory: frontend
+        run: npm ci && npm run build
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Authenticate to GCP via keyless Workload Identity Federation (OIDC)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SA }}
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+      - name: Build web image with Cloud Build
+        run: |
+          gcloud builds submit \
+            --config cloudbuild.web.yaml \
+            --project "${{ secrets.GCP_PROJECT_ID }}" \
+            --substitutions "_TAG=${{ github.sha }}" \
+            .
+      - name: Deploy Cloud Run Service
+        run: |
+          gcloud run deploy pulse-radar-web \
+            --image "us-central1-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/cloud-run-source-deploy/pulse-radar-web:${{ github.sha }}" \
+            --region us-central1 \
+            --project "${{ secrets.GCP_PROJECT_ID }}" \
+            --service-account "${{ secrets.GCP_RUNNER_SA }}" \
+            --set-env-vars "GCP_PROJECT_ID=${{ secrets.GCP_PROJECT_ID }},GCP_VERTEX_LOCATION=us-central1,GCP_LLM_LOCATION=global" \
+            --memory 1Gi \
+            --cpu 1 \
+            --min-instances 0 \
+            --max-instances 2 \
+            --timeout 120 \
+            --allow-unauthenticated \
+            --quiet

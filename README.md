@@ -22,6 +22,7 @@ flowchart LR
 ```text
 .
 ├── src/
+│   ├── api.py                    # FastAPI server exposing BigQuery marts, SPA & SSE MCP chat
 │   ├── fetch_prices.py           # Download daily OHLCV for 50 tickers via yfinance
 │   ├── load_to_bigquery.py       # Append raw prices to BigQuery
 │   ├── fetch_news.py             # Fetch recent news from Yahoo Finance & Google News RSS
@@ -36,8 +37,11 @@ flowchart LR
 │   └── models/
 │       ├── staging/              # stg_stock_prices, stg_news
 │       └── marts/                # fct_stock_daily_metrics, mart_news_deduped
-├── .github/workflows/            # CI (ruff + dbt parse) and Cloud Run Job deployment
-├── Dockerfile
+├── frontend/                     # React + Vite + Tailwind + ECharts web dashboard
+├── .github/workflows/            # CI (ruff + dbt parse) and Cloud Run Job / Web deployment
+├── Dockerfile                    # Cloud Run Job image (daily pipeline)
+├── Dockerfile.web                # Cloud Run Service image (React SPA + FastAPI)
+├── cloudbuild.web.yaml
 ├── Makefile
 └── pyproject.toml
 ```
@@ -81,6 +85,10 @@ make mcp
 
 # Run the evaluation suite
 make eval
+
+# Build frontend & run the web dashboard locally (http://127.0.0.1:8080)
+make frontend-build
+make web
 ```
 
 ## MCP Tools
@@ -94,8 +102,9 @@ make eval
 
 ## Deployment
 
-- **Scheduled execution**: Packaged with `Dockerfile` and deployed as a **Cloud Run Job** (`pulse-radar-daily`), triggered daily after US market close via **Cloud Scheduler**.
-- **CI / CD**: Pull requests and pushes run `ruff` and `dbt parse` (`.github/workflows/ci.yml`); pushes to `main` touching pipeline code automatically build and update the Cloud Run Job via GitHub Actions OIDC (`.github/workflows/deploy.yml`).
+- **Scheduled pipeline**: Packaged with `Dockerfile` and deployed as a **Cloud Run Job** (`pulse-radar-daily`), triggered daily after US market close via **Cloud Scheduler**.
+- **Web dashboard**: Packaged with `Dockerfile.web` (multi-stage Node + Python build) and deployed as a **Cloud Run Service** (`pulse-radar-web`, scale-to-zero).
+- **CI / CD**: Pull requests and pushes run `ruff` and `dbt parse` (`.github/workflows/ci.yml`); pushes to `main` touching pipeline or web code automatically build and update Cloud Run via GitHub Actions OIDC (`.github/workflows/deploy.yml`, `.github/workflows/deploy-web.yml`).
 
 ## Roadmap
 

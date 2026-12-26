@@ -1,4 +1,4 @@
-.PHONY: load load-news embed dbt-run dbt-test anomalies pipeline mcp eval lint
+.PHONY: load load-news embed dbt-run dbt-test anomalies pipeline mcp eval lint web frontend-build
 
 # Auto-load local .env if present
 ifneq (,$(wildcard ./.env))
@@ -35,3 +35,9 @@ eval:
 
 lint:
 	uv run ruff check src
+
+frontend-build:
+	cd frontend && npm ci && npm run build
+
+web:
+	uv run uvicorn api:app --app-dir src --host 127.0.0.1 --port 8080 --reload
